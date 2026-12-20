@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="ecGrad" x1="120" y1="100" x2="392" y2="412" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8B5CF6" />
+      <stop offset="100%" stop-color="#22D3EE" />
+    </linearGradient>
+    <radialGradient id="ecBg" cx="50%" cy="40%" r="65%">
+      <stop offset="0%" stop-color="#131B33" />
+      <stop offset="100%" stop-color="#080B14" />
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#ecBg)" />
+  <circle cx="256" cy="256" r="168" stroke="url(#ecGrad)" stroke-width="14" stroke-opacity="0.35" />
+  <circle cx="256" cy="256" r="128" stroke="url(#ecGrad)" stroke-width="14" stroke-opacity="0.6" />
+  <path d="M256 122 L316 254 L278 366 L234 366 L196 254 Z" stroke="url(#ecGrad)" stroke-width="16" stroke-linejoin="round" fill="#0B1122" />
+  <line x1="256" y1="126" x2="256" y2="256" stroke="url(#ecGrad)" stroke-width="12" stroke-linecap="round" />
+  <circle cx="256" cy="264" r="18" fill="url(#ecGrad)" />
+  <line x1="226" y1="388" x2="286" y2="388" stroke="url(#ecGrad)" stroke-width="14" stroke-linecap="round" />
+</svg>

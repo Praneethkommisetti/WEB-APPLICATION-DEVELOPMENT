@@ -1,0 +1,191 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private academic user profile and preferences isolated strictly to the owner.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "preferredLanguage": { "type": "string", "maxLength": 60 },
+        "academicLevel": { "type": "string", "maxLength": 80 },
+        "defaultCitationStyle": { "type": "string", "maxLength": 40 },
+        "writingGoalWords": { "type": "integer" },
+        "reduceMotion": { "type": "boolean" },
+        "fontSizeScale": { "type": "string", "enum": ["normal", "large", "xlarge"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "preferredLanguage", "createdAt", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "A user-owned AI conversation thread.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "mode": { "type": "string", "maxLength": 40 },
+        "pinned": { "type": "boolean" },
+        "archived": { "type": "boolean" },
+        "trashed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "mode", "pinned", "archived", "trashed", "createdAt", "updatedAt"]
+    },
+    "ConversationMessage": {
+      "title": "ConversationMessage",
+      "description": "A message inside a conversation subcollection.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "content": { "type": "string", "maxLength": 40000 },
+        "mode": { "type": "string", "maxLength": 40 },
+        "language": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "role", "content", "createdAt"]
+    },
+    "EssayOutline": {
+      "title": "EssayOutline",
+      "description": "Structured essay outline with exact section word counts owned by a user.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "topic": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "suggestedTitle": { "type": "string", "maxLength": 300 },
+        "wordLimit": { "type": "integer" },
+        "essayType": { "type": "string", "maxLength": 60 },
+        "academicLevel": { "type": "string", "maxLength": 80 },
+        "language": { "type": "string", "maxLength": 60 },
+        "citationStyle": { "type": "string", "maxLength": 40 },
+        "thesisStatement": { "type": "string", "maxLength": 3000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "topic", "wordLimit", "essayType", "createdAt", "updatedAt"]
+    },
+    "WritingDocument": {
+      "title": "WritingDocument",
+      "description": "Rich-text essay document with private-by-default ownership and optional sharing flag.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "folder": { "type": "string", "maxLength": 100 },
+        "favorite": { "type": "boolean" },
+        "archived": { "type": "boolean" },
+        "trashed": { "type": "boolean" },
+        "contentHtml": { "type": "string", "maxLength": 200000 },
+        "targetWords": { "type": "integer" },
+        "wordCount": { "type": "integer" },
+        "citationStyle": { "type": "string", "maxLength": 40 },
+        "shareEnabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "folder", "favorite", "archived", "trashed", "contentHtml", "targetWords", "wordCount", "createdAt", "updatedAt"]
+    },
+    "KnowledgeMap": {
+      "title": "KnowledgeMap",
+      "description": "Interactive concept map owned by a user.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "topic": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "topic", "createdAt", "updatedAt"]
+    },
+    "ResearchReport": {
+      "title": "ResearchReport",
+      "description": "Source-grounded research briefing saved by the user.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "query": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "summary": { "type": "string", "maxLength": 40000 },
+        "searchPerformed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "query", "summary", "searchPerformed", "createdAt"]
+    },
+    "VerificationRecord": {
+      "title": "VerificationRecord",
+      "description": "Saved claim verification check from Truth Engine.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "claim": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Supported by evidence",
+            "Partially supported",
+            "Contradicted",
+            "Insufficient evidence",
+            "Not independently checked"
+          ]
+        },
+        "explanation": { "type": "string", "maxLength": 6000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "claim", "status", "explanation", "createdAt"]
+    },
+    "FeedbackItem": {
+      "title": "FeedbackItem",
+      "description": "User-submitted feedback or contact message readable only by admins.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": { "type": "string", "enum": ["bug", "feature", "general", "response"] },
+        "message": { "type": "string", "minLength": 3, "maxLength": 4000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "category", "message", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile documents strictly scoped to userId owner or admin."
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "User-owned conversation headers."
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ConversationMessage" },
+      "description": "Messages inside an owned conversation."
+    },
+    "/outlines/{outlineId}": {
+      "schema": { "$ref": "#/entities/EssayOutline" },
+      "description": "User-owned structured essay outlines."
+    },
+    "/documents/{documentId}": {
+      "schema": { "$ref": "#/entities/WritingDocument" },
+      "description": "User-owned Writing Studio documents."
+    },
+    "/knowledgeMaps/{mapId}": {
+      "schema": { "$ref": "#/entities/KnowledgeMap" },
+      "description": "User-owned Knowledge Canvas graphs."
+    },
+    "/researchReports/{reportId}": {
+      "schema": { "$ref": "#/entities/ResearchReport" },
+      "description": "User-owned Deep Research briefings."
+    },
+    "/verifications/{verificationId}": {
+      "schema": { "$ref": "#/entities/VerificationRecord" },
+      "description": "User-owned Truth Engine verification checks."
+    },
+    "/feedback/{feedbackId}": {
+      "schema": { "$ref": "#/entities/FeedbackItem" },
+      "description": "User-submitted product feedback readable by admins only."
+    }
+  }
+}

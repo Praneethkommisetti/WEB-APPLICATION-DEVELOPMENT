@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>EssayCraft AI — Transform Ideas into Intelligence</title>
+    <meta name="description" content="Transform Ideas into Intelligence. AI-powered academic writing, exact-word essay outlining, source-grounded research, fact verification, interactive concept mapping, and rich document editing." />
+    <meta property="og:title" content="EssayCraft AI — Transform Ideas into Intelligence" />
+    <meta property="og:description" content="Plan structured essays, verify factual claims against grounded sources, map concepts visually, and write with clarity across every device." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="EssayCraft AI — Transform Ideas into Intelligence" />
+    <meta name="twitter:description" content="Academic intelligence platform for outlining, research, verification, and writing." />
+    <meta name="theme-color" content="#080B14" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#F8FAFC" media="(prefers-color-scheme: light)" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="EssayCraft AI" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  </head>
+  <body class="bg-[#F8FAFC] text-[#0F172A] dark:bg-[#080B14] dark:text-[#F8FAFC] antialiased selection:bg-[#8B5CF6]/30 selection:text-white">
+    <div id="root"></div>
+    <noscript>
+      <div class="min-h-screen flex items-center justify-center bg-[#080B14] text-slate-100 p-6 text-center">
+        <div>
+          <h1 class="text-xl font-semibold">JavaScript Required</h1>
+          <p class="mt-2 text-sm text-slate-400">Please enable JavaScript to launch EssayCraft AI.</p>
+        </div>
+      </div>
+    </noscript>
+    <script>
+      (function () {
+        var RECOVER_KEY = 'ec_boot_autorecover_v1';
+
+        window.__ecClearCaches = async function () {
+          try {
+            if ('serviceWorker' in navigator) {
+              var regs = await navigator.serviceWorker.getRegistrations();
+              await Promise.all(
+                regs.map(function (r) {
+                  return r.unregister().catch(function () {
+                    return false;
+                  });
+                })
+              );
+            }
+          } catch (_) {}
+          try {
+            if ('caches' in window) {
+              var keys = await caches.keys();
+              await Promise.all(
+                keys.map(function (k) {
+                  return caches.delete(k).catch(function () {
+                    return false;
+                  });
+                })
+              );
+            }
+          } catch (_) {}
+        };
+
+        window.__ecHardRecover = async function () {
+          try {
+            sessionStorage.setItem(RECOVER_KEY, String(Date.now()));
+          } catch (_) {}
+          await window.__ecClearCaches();
+          try {
+            var url = new URL(window.location.href);
+            url.searchParams.set('_ec_r', String(Date.now()));
+            window.location.replace(url.toString());
+          } catch (_) {
+            window.location.reload();
+          }
+        };
+
+        window.__ecBootError = function (reason) {
+          var root = document.getElementById('root');
+          if (!root || root.childElementCount > 0) return;
+
+          var canAutoRecover = false;
+          try {
+            var last = Number(sessionStorage.getItem(RECOVER_KEY) || '0');
+            if (!last || Date.now() - last > 30000) {
+              canAutoRecover = true;
+              sessionStorage.setItem(RECOVER_KEY, String(Date.now()));
+            }
+          } catch (_) {}
+
+          if (canAutoRecover) {
+            window.__ecHardRecover();
+            return;
+          }
+
+          var detail = reason ? String(reason).slice(0, 180) : '';
+          root.innerHTML =
+            '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:#080B14;color:#F8FAFC;font-family:Inter,system-ui,sans-serif;padding:24px;text-align:center">' +
+            '<div style="max-width:440px;border:1px solid #1E293B;background:#0E1424;border-radius:16px;padding:28px">' +
+            '<h1 style="margin:0;font-size:20px;font-weight:600">Unable to Load EssayCraft AI</h1>' +
+            '<p style="margin:10px 0 12px;font-size:14px;color:#94A3B8">An application script failed to load. Clearing cached scripts and reloading will restore the latest version.</p>' +
+            (detail
+              ? '<p style="margin:0 0 18px;font-size:12px;color:#64748B;word-break:break-word">' +
+                detail.replace(/[<>&"]/g, '') +
+                '</p>'
+              : '') +
+            '<button type="button" onclick="window.__ecHardRecover && window.__ecHardRecover()" style="background:#7C3AED;color:#fff;border:none;border-radius:8px;padding:10px 18px;font-size:14px;font-weight:500;cursor:pointer">Reload Application</button>' +
+            '</div></div>';
+        };
+
+        window.addEventListener(
+          'error',
+          function (ev) {
+            var target = ev && ev.target;
+            if (target && target.tagName === 'SCRIPT') {
+              var src = target.getAttribute('src') || '';
+              if (src && (src.indexOf('/src/') !== -1 || src.indexOf('/assets/') !== -1)) {
+                window.__ecBootError('Failed to load module: ' + src);
+              }
+            }
+          },
+          true
+        );
+      })();
+    </script>
+    <script type="module" src="/src/main.tsx" onerror="window.__ecBootError && window.__ecBootError('Main application module failed to load.')"></script>
+  </body>
+</html>

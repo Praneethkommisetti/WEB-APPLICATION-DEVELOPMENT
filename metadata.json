@@ -1,0 +1,6 @@
+{
+  "name": "EssayCraft AI",
+  "description": "Transform Ideas into Intelligence. Full-stack AI academic writing, exact-word essay outlining, source-grounded research, fact verification, interactive knowledge mapping, and collaborative document studio.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
