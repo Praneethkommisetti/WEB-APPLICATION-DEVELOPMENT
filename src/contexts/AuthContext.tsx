@@ -1,14 +1,16 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   createUserWithEmailAndPassword,
   deleteUser,
   EmailAuthProvider,
+  getRedirectResult,
   onAuthStateChanged,
   reauthenticateWithCredential,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   updatePassword,
   updateProfile,
@@ -21,13 +23,17 @@ import {
   saveUserProfileToCloud,
 } from '../services/firestoreStore';
 import type { AcademicLevel, CitationStyle, SupportedLanguage, UserProfile } from '../types/essaycraft';
+import { resolveGoogleRedirectResult, signInWithGooglePopupOrRedirect } from '../utils/authRedirect';
 
 interface AuthContextValue {
   user: User | null;
   profile: UserProfile | null;
   authReady: boolean;
   isAdmin: boolean;
-  signInWithGoogle: () => Promise<void>;
+  authError: string | null;
+  redirectSignedIn: boolean;
+  clearAuthError: () => void;
+  signInWithGoogle: () => Promise<'popup' | 'redirect'>;
   signInWithEmail: (email: string, password: string) => Promise<void>;
   registerWithEmail: (name: string, email: string, password: string) => Promise<void>;
   sendResetEmail: (email: string) => Promise<void>;
@@ -58,7 +64,16 @@ function friendlyAuthError(err: unknown): string {
     case 'auth/too-many-requests':
       return 'Too many attempts. Please wait a few minutes and try again.';
     case 'auth/popup-closed-by-user':
+    case 'auth/redirect-cancelled-by-user':
       return 'Google Sign-In was cancelled before completion.';
+    case 'auth/popup-blocked':
+      return 'Pop-up sign-in was blocked by your browser. Please allow pop-ups or continue with redirect sign-in.';
+    case 'auth/cancelled-popup-request':
+      return 'Another Google Sign-In request interrupted the pop-up. Please try again.';
+    case 'auth/redirect-operation-pending':
+      return 'A Google Sign-In redirect is already in progress. Please wait a moment.';
+    case 'auth/unauthorized-domain':
+      return 'This domain is not authorized for Firebase sign-in yet. Add it under Firebase Console > Authentication > Settings > Authorized domains.';
     case 'auth/operation-not-allowed':
       return 'Email/Password sign-in is not yet enabled in the Firebase console. You can use Google Sign-In now, or enable Email/Password under Firebase Console > Authentication > Sign-in method.';
     case 'auth/network-request-failed':
@@ -75,6 +90,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [redirectSignedIn, setRedirectSignedIn] = useState(false);
+  const hydratedUidRef = useRef<string | null>(null);
+  const hydrationInFlightRef = useRef<{ uid: string; promise: Promise<void> } | null>(null);
 
   const hydrateProfile = async (fbUser: User) => {
     const base: UserProfile = {
@@ -112,6 +131,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const hydrateProfileOnce = (fbUser: User): Promise<void> => {
+    if (hydratedUidRef.current === fbUser.uid) {
+      return Promise.resolve();
+    }
+    if (hydrationInFlightRef.current?.uid === fbUser.uid) {
+      return hydrationInFlightRef.current.promise;
+    }
+    const promise = hydrateProfile(fbUser)
+      .then(() => {
+        hydratedUidRef.current = fbUser.uid;
+      })
+      .finally(() => {
+        if (hydrationInFlightRef.current?.uid === fbUser.uid) {
+          hydrationInFlightRef.current = null;
+        }
+      });
+    hydrationInFlightRef.current = { uid: fbUser.uid, promise };
+    return promise;
+  };
+
   useEffect(() => {
     if (!isFirebaseReady() || !auth) {
       setAuthReady(true);
@@ -119,32 +158,71 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     void testConnection();
-    const safetyTimer = window.setTimeout(() => setAuthReady(true), 3000);
+    let active = true;
+    let redirectSettled = false;
+    let authStateSettled = false;
+    const safetyTimer = window.setTimeout(() => {
+      if (active) setAuthReady(true);
+    }, 3000);
+
+    const maybeFinishReady = () => {
+      if (active && redirectSettled && authStateSettled) {
+        window.clearTimeout(safetyTimer);
+        setAuthReady(true);
+      }
+    };
+
+    void resolveGoogleRedirectResult({ auth, getRedirectResult })
+      .then((res) => {
+        if (!active) return;
+        if (res.status === 'signed-in' && res.credential.user) {
+          setAuthError(null);
+          setRedirectSignedIn(true);
+          setUser(res.credential.user);
+          return hydrateProfileOnce(res.credential.user);
+        }
+        if (res.status === 'error') {
+          setAuthError(friendlyAuthError(res.error));
+        }
+        return undefined;
+      })
+      .finally(() => {
+        redirectSettled = true;
+        maybeFinishReady();
+      });
+
     let unsub: (() => void) | undefined;
     try {
       unsub = onAuthStateChanged(
         auth,
         (fbUser) => {
-          window.clearTimeout(safetyTimer);
+          if (!active) return;
           setUser(fbUser);
           if (fbUser) {
-            void hydrateProfile(fbUser).finally(() => setAuthReady(true));
+            void hydrateProfileOnce(fbUser).finally(() => {
+              authStateSettled = true;
+              maybeFinishReady();
+            });
           } else {
+            hydratedUidRef.current = null;
+            hydrationInFlightRef.current = null;
             setProfile(null);
             setIsAdmin(false);
-            setAuthReady(true);
+            authStateSettled = true;
+            maybeFinishReady();
           }
         },
         () => {
-          window.clearTimeout(safetyTimer);
-          setAuthReady(true);
+          authStateSettled = true;
+          maybeFinishReady();
         }
       );
     } catch {
-      window.clearTimeout(safetyTimer);
-      setAuthReady(true);
+      authStateSettled = true;
+      maybeFinishReady();
     }
     return () => {
+      active = false;
       window.clearTimeout(safetyTimer);
       unsub?.();
     };
@@ -156,10 +234,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const signInWithGoogle = async () => {
+  const clearAuthError = useCallback(() => setAuthError(null), []);
+
+  const signInWithGoogle = async (): Promise<'popup' | 'redirect'> => {
     ensureAuthAvailable();
+    setAuthError(null);
     try {
-      await signInWithPopup(auth, googleProvider);
+      const outcome = await signInWithGooglePopupOrRedirect({
+        auth,
+        provider: googleProvider,
+        signInWithPopup,
+        signInWithRedirect,
+      });
+      return outcome.status;
     } catch (err) {
       throw new Error(friendlyAuthError(err));
     }
@@ -288,6 +375,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         profile,
         authReady,
         isAdmin,
+        authError,
+        redirectSignedIn,
+        clearAuthError,
         signInWithGoogle,
         signInWithEmail,
         registerWithEmail,
