@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
+import { signInWithPopup } from 'firebase/auth';
 import { Eye, EyeOff, Loader2, Lock, Mail, User, X } from 'lucide-react';
-import { useAuth } from '../contexts/AuthContext';
+import { friendlyAuthError, useAuth } from '../contexts/AuthContext';
+import { auth, googleProvider, isFirebaseReady } from '../lib/firebase';
 import { evaluatePasswordStrength } from '../utils/passwordStrength';
 import { EssayCraftLogo } from './BrandVisuals';
 
@@ -15,7 +17,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onClose,
   onSuccess,
 }) => {
-  const { signInWithGoogle, signInWithEmail, registerWithEmail, sendResetEmail, authError, clearAuthError } = useAuth();
+  const { signInWithEmail, registerWithEmail, sendResetEmail } = useAuth();
   const [mode, setMode] = useState<'login' | 'register' | 'forgot'>(initialMode);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -28,29 +30,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [notice, setNotice] = useState('');
 
   const strength = evaluatePasswordStrength(password);
-  const displayedError = error || authError || '';
-
-  const handleClose = () => {
-    clearAuthError();
-    onClose();
-  };
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        clearAuthError();
         onClose();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [clearAuthError, onClose]);
+  }, [onClose]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    clearAuthError();
     setNotice('');
 
     if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
@@ -103,22 +97,29 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   };
 
-  const handleGoogle = async () => {
-    setError('');
-    clearAuthError();
-    setNotice('');
-    setLoading(true);
+  const handleGoogle = () => {
     try {
-      const outcome = await signInWithGoogle();
-      if (outcome === 'popup') {
-        onSuccess();
-      } else {
-        setNotice('Redirecting to Google Sign-In…');
-      }
+      const popupPromise = signInWithPopup(auth, googleProvider);
+      setError('');
+      setNotice('');
+      setLoading(true);
+      void popupPromise
+        .then(() => {
+          onSuccess();
+        })
+        .catch((err) => {
+          setError(friendlyAuthError(err));
+        })
+        .finally(() => {
+          setLoading(false);
+        });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Google sign-in failed.');
-    } finally {
       setLoading(false);
+      setError(
+        !isFirebaseReady() || !auth || !googleProvider
+          ? 'Cloud authentication is unavailable in this browser session. Local workspace mode remains active.'
+          : friendlyAuthError(err)
+      );
     }
   };
 
@@ -134,7 +135,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       <div className="relative w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0E1424] p-6 sm:p-8 shadow-2xl max-h-[92vh] overflow-y-auto">
         <button
           type="button"
-          onClick={handleClose}
+          onClick={onClose}
           aria-label="Close authentication modal"
           className="absolute top-4 right-4 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white"
         >
@@ -161,7 +162,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           <button
             type="button"
             disabled={loading}
-            onClick={() => void handleGoogle()}
+            onClick={handleGoogle}
             className="mt-5 flex w-full items-center justify-center gap-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-2.5 text-sm font-medium text-slate-900 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors disabled:opacity-60"
           >
             <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
@@ -230,7 +231,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 {mode === 'login' && (
                   <button
                     type="button"
-                    onClick={() => { setMode('forgot'); setError(''); clearAuthError(); setNotice(''); }}
+                    onClick={() => { setMode('forgot'); setError(''); setNotice(''); }}
                     className="text-xs text-violet-600 dark:text-violet-400 hover:underline"
                   >
                     Forgot password?
@@ -309,9 +310,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </>
           )}
 
-          {displayedError && (
+          {error && (
             <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-700 dark:text-red-300">
-              {displayedError}
+              {error}
             </p>
           )}
           {notice && (
@@ -342,7 +343,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               New to EssayCraft AI?{' '}
               <button
                 type="button"
-                onClick={() => { setMode('register'); setError(''); clearAuthError(); setNotice(''); }}
+                onClick={() => { setMode('register'); setError(''); setNotice(''); }}
                 className="font-medium text-violet-600 dark:text-violet-400 hover:underline"
               >
                 Create an account
@@ -353,7 +354,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               Already have an account?{' '}
               <button
                 type="button"
-                onClick={() => { setMode('login'); setError(''); clearAuthError(); setNotice(''); }}
+                onClick={() => { setMode('login'); setError(''); setNotice(''); }}
                 className="font-medium text-violet-600 dark:text-violet-400 hover:underline"
               >
                 Sign in

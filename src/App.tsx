@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { Suspense, lazy, useEffect, useState } from 'react';
-import { AuthProvider, useAuth } from './contexts/AuthContext';
+import React, { Suspense, lazy, useState } from 'react';
+import { AuthProvider } from './contexts/AuthContext';
 import { WorkspaceProvider, useWorkspace } from './contexts/WorkspaceContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LandingPage } from './components/LandingPage';
@@ -35,7 +35,6 @@ function shouldAutostartWorkspace(): boolean {
 
 const AppContent: React.FC = () => {
   const { toast, commandOpen } = useWorkspace();
-  const { redirectSignedIn, authError } = useAuth();
   const [inWorkspace, setInWorkspaceState] = useState<boolean>(() => shouldAutostartWorkspace());
   const setInWorkspace = (open: boolean) => {
     setInWorkspaceState(open);
@@ -48,19 +47,6 @@ const AppContent: React.FC = () => {
   };
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register' | 'forgot' | null>(null);
   const [infoTab, setInfoTab] = useState<'about' | 'privacy' | 'terms' | 'contact' | null>(null);
-
-  useEffect(() => {
-    if (redirectSignedIn) {
-      setAuthModalMode(null);
-      setInWorkspace(true);
-    }
-  }, [redirectSignedIn]);
-
-  useEffect(() => {
-    if (authError) {
-      setAuthModalMode('login');
-    }
-  }, [authError]);
 
   return (
     <>
