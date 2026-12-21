@@ -60,11 +60,11 @@ export async function runWithTimeout<T>(promise: Promise<T>, timeoutMs = 55000, 
   }
 }
 
-function isRetryableError(error: unknown): boolean {
+export function isRetryableError(error: unknown): boolean {
   const errObj = error as { status?: number; statusCode?: number; message?: string; name?: string };
   const status = errObj?.statusCode || errObj?.status || 0;
   const msg = (errObj?.message || '').toLowerCase();
-  if (status === 429 || status === 502 || status === 503 || status === 504) return true;
+  if (status === 502 || status === 503 || status === 504) return true;
   if (msg.includes('gemini_api_key') || msg.includes('api_key_invalid') || msg.includes('permission_denied')) {
     return false;
   }
@@ -81,6 +81,13 @@ function isRetryableError(error: unknown): boolean {
     msg.includes('could not parse structured data') ||
     msg.includes('unexpected end of json')
   );
+}
+
+export function isRateOrQuotaError(error: unknown): boolean {
+  const errObj = error as { status?: number; statusCode?: number; message?: string };
+  const status = errObj?.statusCode || errObj?.status || 0;
+  const msg = (errObj?.message || '').toLowerCase();
+  return status === 429 || msg.includes('resource_exhausted') || msg.includes('quota');
 }
 
 /**
@@ -101,6 +108,23 @@ export async function withRetry<T>(fn: () => Promise<T>, retries = 1, baseDelayM
     }
   }
   throw lastError;
+}
+
+/**
+ * Attempts the primary model first and falls back to the fast Gemini model if the primary
+ * model hits rate limits, quota exhaustion, timeouts, or transient availability errors.
+ */
+export async function withModelFallback<T>(runForModel: (modelName: string) => Promise<T>): Promise<T> {
+  const primary = getModelName();
+  const fast = getFastModelName();
+  try {
+    return await runForModel(primary);
+  } catch (err) {
+    if (fast && fast !== primary && (isRetryableError(err) || isRateOrQuotaError(err))) {
+      return await runForModel(fast);
+    }
+    throw err;
+  }
 }
 
 export function extractSafeSources(steps: unknown): ServerSource[] {

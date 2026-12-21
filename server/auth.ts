@@ -2,6 +2,7 @@ import { createRemoteJWKSet, jwtVerify } from 'jose';
 import type { NextFunction, Request, Response } from 'express';
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 
 let cachedProjectId = '';
 
@@ -10,17 +11,26 @@ export function getFirebaseProjectId(): string {
     return process.env.FIREBASE_PROJECT_ID.trim();
   }
   if (cachedProjectId) return cachedProjectId;
-  try {
-    const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-    if (fs.existsSync(configPath)) {
-      const raw = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-      if (typeof raw.projectId === 'string' && raw.projectId) {
-        cachedProjectId = raw.projectId;
-        return cachedProjectId;
+
+  const moduleDir = path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    path.resolve(process.cwd(), 'firebase-applet-config.json'),
+    path.resolve(moduleDir, '../firebase-applet-config.json'),
+    path.resolve(moduleDir, '../../firebase-applet-config.json'),
+  ];
+
+  for (const configPath of candidates) {
+    try {
+      if (fs.existsSync(configPath)) {
+        const raw = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+        if (typeof raw.projectId === 'string' && raw.projectId) {
+          cachedProjectId = raw.projectId;
+          return cachedProjectId;
+        }
       }
+    } catch {
+      // ignore read failure and try next candidate
     }
-  } catch {
-    // ignore read failure
   }
   return '';
 }
