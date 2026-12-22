@@ -146,21 +146,42 @@ function extractJsonFromText(raw) {
     throw new Error("Could not parse structured data from the AI response.");
   }
 }
+function extractUpstreamErrorDetails(rawMessage) {
+  const start = rawMessage.indexOf("{");
+  const end = rawMessage.lastIndexOf("}");
+  if (start >= 0 && end > start) {
+    try {
+      const parsed = JSON.parse(rawMessage.slice(start, end + 1));
+      if (parsed?.error) {
+        return {
+          code: typeof parsed.error.code === "number" ? parsed.error.code : void 0,
+          status: typeof parsed.error.status === "string" ? parsed.error.status : void 0,
+          message: typeof parsed.error.message === "string" ? parsed.error.message : void 0
+        };
+      }
+    } catch {
+    }
+  }
+  return {};
+}
 function formatGeminiError(error) {
   const errObj = error;
-  const status = errObj?.statusCode || errObj?.status || 500;
   const rawMessage = errObj?.message || "Unexpected AI service error.";
-  const lower = rawMessage.toLowerCase();
-  if (status === 503 && rawMessage.includes("GEMINI_API_KEY")) {
-    return { status: 503, message: rawMessage };
+  const upstream = extractUpstreamErrorDetails(rawMessage);
+  const status = upstream.code || errObj?.statusCode || errObj?.status || 500;
+  const upstreamStatus = upstream.status || "";
+  const cleanMessage = (upstream.message || rawMessage).trim() || "Unexpected AI service error.";
+  const lower = cleanMessage.toLowerCase();
+  if (status === 503 && cleanMessage.includes("GEMINI_API_KEY")) {
+    return { status: 503, message: cleanMessage };
   }
-  if (rawMessage.includes("API_KEY_INVALID") || rawMessage.includes("PERMISSION_DENIED") || status === 401 || status === 403) {
+  if (cleanMessage.includes("API_KEY_INVALID") || cleanMessage.includes("API key not valid") || cleanMessage.includes("PERMISSION_DENIED") || upstreamStatus === "PERMISSION_DENIED" || status === 401 || status === 403) {
     return {
       status: 503,
       message: "The server Gemini API key was rejected or lacks permission. Verify GEMINI_API_KEY in environment secrets."
     };
   }
-  if (rawMessage.includes("RESOURCE_EXHAUSTED") || status === 429) {
+  if (cleanMessage.includes("RESOURCE_EXHAUSTED") || upstreamStatus === "RESOURCE_EXHAUSTED" || status === 429) {
     return {
       status: 429,
       message: "AI rate limit or quota reached. Please wait a moment and try again."
@@ -181,12 +202,12 @@ function formatGeminiError(error) {
   if (lower.includes("empty response") || lower.includes("could not parse structured data")) {
     return {
       status: 502,
-      message: "The AI returned an incomplete response. Please click Retry."
+      message: cleanMessage.slice(0, 320)
     };
   }
   return {
     status: status >= 400 && status < 600 ? status : 500,
-    message: rawMessage.slice(0, 320)
+    message: cleanMessage.slice(0, 320)
   };
 }
 var MODE_SYSTEM_INSTRUCTIONS = {
@@ -1847,6 +1868,7 @@ var suggestionsSchema = z2.object({
   language: z2.string().max(60).default("English")
 });
 function createApiApp(options) {
+  const resolveGeminiClient = options?.getClient || getGeminiClient;
   const app2 = express();
   app2.set("trust proxy", 1);
   app2.use(
@@ -2104,6 +2126,15 @@ data: ${JSON.stringify(payload)}
 
 `);
     };
+    let ai;
+    try {
+      ai = resolveGeminiClient();
+    } catch (error) {
+      const info = formatGeminiError(error);
+      recordAiError("/api/ai/outline", info.message);
+      res.status(info.status).json({ error: info.message });
+      return;
+    }
     if (wantsStream) {
       res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
       res.setHeader("Cache-Control", "no-cache, no-transform");
@@ -2122,7 +2153,6 @@ data: ${JSON.stringify(payload)}
       }, 2500);
     }
     try {
-      const ai = getGeminiClient();
       const prompt = [
         `Create a concise, deeply educational, structured ${params.essayType} essay outline in ${params.language}.`,
         `Topic: "${params.topic}"`,
@@ -2143,128 +2173,167 @@ data: ${JSON.stringify(payload)}
         "- Provide 2-3 focused bullets per list (supportingPoints, suggestedEvidence, examples, researchSuggestions).",
         "- For counterargument section, include counterargument and rebuttal. Suggest credible source TYPES only \u2014 never invent citations, DOIs, statistics, or dates."
       ].filter(Boolean).join("\n");
-      const resultPayload = await withModelFallback(
-        (modelName) => withRetry(async () => {
-          const interaction = await runWithTimeout(
-            ai.interactions.create({
-              model: modelName,
-              input: prompt,
-              system_instruction: "You are an expert academic writing coach. Return strictly valid, concise JSON matching the schema. Never fabricate citations, publication dates, or statistics.",
-              generation_config: {
-                thinking_level: "low"
+      const outlineSystemInstruction = "You are an expert academic writing coach. Return strictly valid, concise JSON matching the schema. Never fabricate citations, publication dates, or statistics.";
+      const outlineJsonSchema = {
+        type: "object",
+        properties: {
+          suggestedTitle: { type: "string" },
+          topicExplanation: { type: "string" },
+          essayObjective: { type: "string" },
+          introductionHook: { type: "string" },
+          backgroundContext: { type: "string" },
+          thesisStatement: { type: "string" },
+          conclusionTakeaway: { type: "string" },
+          researchSuggestions: { type: "array", items: { type: "string" } },
+          sections: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                role: { type: "string", enum: ["introduction", "body", "counterargument", "conclusion"] },
+                heading: { type: "string" },
+                allocatedWords: { type: "integer" },
+                mainArgument: { type: "string" },
+                supportingPoints: { type: "array", items: { type: "string" } },
+                suggestedEvidence: { type: "array", items: { type: "string" } },
+                examples: { type: "array", items: { type: "string" } },
+                counterargument: { type: "string" },
+                rebuttal: { type: "string" },
+                transitionSentence: { type: "string" },
+                whyImportant: { type: "string" },
+                howToDevelop: { type: "string" }
               },
-              response_format: {
-                type: "text",
-                mime_type: "application/json",
-                schema: {
-                  type: "object",
-                  properties: {
-                    suggestedTitle: { type: "string" },
-                    topicExplanation: { type: "string" },
-                    essayObjective: { type: "string" },
-                    introductionHook: { type: "string" },
-                    backgroundContext: { type: "string" },
-                    thesisStatement: { type: "string" },
-                    conclusionTakeaway: { type: "string" },
-                    researchSuggestions: { type: "array", items: { type: "string" } },
-                    sections: {
-                      type: "array",
-                      items: {
-                        type: "object",
-                        properties: {
-                          role: { type: "string", enum: ["introduction", "body", "counterargument", "conclusion"] },
-                          heading: { type: "string" },
-                          allocatedWords: { type: "integer" },
-                          mainArgument: { type: "string" },
-                          supportingPoints: { type: "array", items: { type: "string" } },
-                          suggestedEvidence: { type: "array", items: { type: "string" } },
-                          examples: { type: "array", items: { type: "string" } },
-                          counterargument: { type: "string" },
-                          rebuttal: { type: "string" },
-                          transitionSentence: { type: "string" },
-                          whyImportant: { type: "string" },
-                          howToDevelop: { type: "string" }
-                        },
-                        required: [
-                          "role",
-                          "heading",
-                          "allocatedWords",
-                          "mainArgument",
-                          "supportingPoints",
-                          "suggestedEvidence",
-                          "examples",
-                          "transitionSentence",
-                          "whyImportant",
-                          "howToDevelop"
-                        ]
-                      }
-                    }
-                  },
-                  required: [
-                    "suggestedTitle",
-                    "topicExplanation",
-                    "essayObjective",
-                    "introductionHook",
-                    "backgroundContext",
-                    "thesisStatement",
-                    "conclusionTakeaway",
-                    "researchSuggestions",
-                    "sections"
-                  ]
-                }
-              },
-              store: false
-            }),
-            45e3,
-            "Outline generation"
-          );
-          const data = extractJsonFromText(interaction.output_text || "");
-          const rawSections = Array.isArray(data.sections) ? data.sections : [];
-          if (rawSections.length === 0) {
-            throw new Error("The AI service returned an empty response.");
+              required: [
+                "role",
+                "heading",
+                "allocatedWords",
+                "mainArgument",
+                "supportingPoints",
+                "suggestedEvidence",
+                "examples",
+                "transitionSentence",
+                "whyImportant",
+                "howToDevelop"
+              ]
+            }
           }
-          const preparedSections = rawSections.map((sec, idx) => ({
-            id: `sec-${Date.now()}-${idx}`,
-            role: ["introduction", "body", "counterargument", "conclusion"].includes(String(sec.role)) ? sec.role : expectedRoles[idx] || "body",
-            heading: String(sec.heading || `Section ${idx + 1}`),
-            allocatedWords: Number(sec.allocatedWords) || expectedAllocations[idx] || 150,
-            mainArgument: String(sec.mainArgument || ""),
-            supportingPoints: Array.isArray(sec.supportingPoints) ? sec.supportingPoints.map(String) : [],
-            suggestedEvidence: Array.isArray(sec.suggestedEvidence) ? sec.suggestedEvidence.map(String) : [],
-            examples: Array.isArray(sec.examples) ? sec.examples.map(String) : [],
-            counterargument: sec.counterargument ? String(sec.counterargument) : void 0,
-            rebuttal: sec.rebuttal ? String(sec.rebuttal) : void 0,
-            transitionSentence: String(sec.transitionSentence || ""),
-            whyImportant: String(sec.whyImportant || ""),
-            howToDevelop: String(sec.howToDevelop || "")
-          }));
-          const exactSections = normalizeSectionAllocations(preparedSections, params.wordLimit);
-          const now = (/* @__PURE__ */ new Date()).toISOString();
-          return {
-            id: `outline-${Date.now()}`,
-            topic: params.topic,
-            wordLimit: params.wordLimit,
-            essayType: params.essayType,
-            academicLevel: params.academicLevel,
-            language: params.language,
-            tone: params.tone,
-            bodyParagraphCount: params.bodyParagraphCount,
-            citationStyle: params.citationStyle,
-            additionalInstructions: params.additionalInstructions || "",
-            suggestedTitle: String(data.suggestedTitle || params.topic),
-            topicExplanation: String(data.topicExplanation || ""),
-            essayObjective: String(data.essayObjective || ""),
-            introductionHook: String(data.introductionHook || ""),
-            backgroundContext: String(data.backgroundContext || ""),
-            thesisStatement: String(data.thesisStatement || ""),
-            conclusionTakeaway: String(data.conclusionTakeaway || ""),
-            researchSuggestions: Array.isArray(data.researchSuggestions) ? data.researchSuggestions.map(String) : [],
-            sections: exactSections,
-            createdAt: now,
-            updatedAt: now
-          };
-        }, 1)
-      );
+        },
+        required: [
+          "suggestedTitle",
+          "topicExplanation",
+          "essayObjective",
+          "introductionHook",
+          "backgroundContext",
+          "thesisStatement",
+          "conclusionTakeaway",
+          "researchSuggestions",
+          "sections"
+        ]
+      };
+      let rawText = "";
+      try {
+        const response = await runWithTimeout(
+          ai.models.generateContent({
+            model: "gemini-2.5-flash",
+            contents: prompt,
+            config: {
+              systemInstruction: outlineSystemInstruction,
+              thinkingConfig: {
+                thinkingBudget: 0
+              },
+              responseMimeType: "application/json",
+              responseJsonSchema: outlineJsonSchema
+            }
+          }),
+          25e3,
+          "Outline generation"
+        );
+        rawText = (response.text || "").trim();
+        if (!rawText) {
+          const finishReason = response.candidates?.[0]?.finishReason;
+          if (finishReason && finishReason !== "STOP") {
+            throw new Error(
+              `Outline generation could not complete (${finishReason}). Please adjust your prompt and retry.`
+            );
+          }
+          throw new Error("The AI service returned an empty response.");
+        }
+      } catch (primaryErr) {
+        const errInfo = formatGeminiError(primaryErr);
+        const isModelUnavailable = errInfo.status === 404 || /no longer available|not_found|is not found|not supported for generatecontent/i.test(
+          `${errInfo.message} ${primaryErr instanceof Error ? primaryErr.message : ""}`
+        );
+        if (!isModelUnavailable) {
+          throw primaryErr;
+        }
+        const interaction = await runWithTimeout(
+          ai.interactions.create({
+            model: getFastModelName(),
+            input: prompt,
+            system_instruction: outlineSystemInstruction,
+            generation_config: {
+              thinking_level: "minimal"
+            },
+            response_format: {
+              type: "text",
+              mime_type: "application/json",
+              schema: outlineJsonSchema
+            },
+            store: false
+          }),
+          25e3,
+          "Outline generation"
+        );
+        rawText = (interaction.output_text || "").trim();
+        if (!rawText) {
+          throw new Error("The AI service returned an empty response.");
+        }
+      }
+      const data = extractJsonFromText(rawText);
+      const rawSections = Array.isArray(data.sections) ? data.sections : [];
+      if (rawSections.length === 0) {
+        throw new Error("The AI service returned an empty response.");
+      }
+      const preparedSections = rawSections.map((sec, idx) => ({
+        id: `sec-${Date.now()}-${idx}`,
+        role: ["introduction", "body", "counterargument", "conclusion"].includes(String(sec.role)) ? sec.role : expectedRoles[idx] || "body",
+        heading: String(sec.heading || `Section ${idx + 1}`),
+        allocatedWords: Number(sec.allocatedWords) || expectedAllocations[idx] || 150,
+        mainArgument: String(sec.mainArgument || ""),
+        supportingPoints: Array.isArray(sec.supportingPoints) ? sec.supportingPoints.map(String) : [],
+        suggestedEvidence: Array.isArray(sec.suggestedEvidence) ? sec.suggestedEvidence.map(String) : [],
+        examples: Array.isArray(sec.examples) ? sec.examples.map(String) : [],
+        counterargument: sec.counterargument ? String(sec.counterargument) : void 0,
+        rebuttal: sec.rebuttal ? String(sec.rebuttal) : void 0,
+        transitionSentence: String(sec.transitionSentence || ""),
+        whyImportant: String(sec.whyImportant || ""),
+        howToDevelop: String(sec.howToDevelop || "")
+      }));
+      const exactSections = normalizeSectionAllocations(preparedSections, params.wordLimit);
+      const now = (/* @__PURE__ */ new Date()).toISOString();
+      const resultPayload = {
+        id: `outline-${Date.now()}`,
+        topic: params.topic,
+        wordLimit: params.wordLimit,
+        essayType: params.essayType,
+        academicLevel: params.academicLevel,
+        language: params.language,
+        tone: params.tone,
+        bodyParagraphCount: params.bodyParagraphCount,
+        citationStyle: params.citationStyle,
+        additionalInstructions: params.additionalInstructions || "",
+        suggestedTitle: String(data.suggestedTitle || params.topic),
+        topicExplanation: String(data.topicExplanation || ""),
+        essayObjective: String(data.essayObjective || ""),
+        introductionHook: String(data.introductionHook || ""),
+        backgroundContext: String(data.backgroundContext || ""),
+        thesisStatement: String(data.thesisStatement || ""),
+        conclusionTakeaway: String(data.conclusionTakeaway || ""),
+        researchSuggestions: Array.isArray(data.researchSuggestions) ? data.researchSuggestions.map(String) : [],
+        sections: exactSections,
+        createdAt: now,
+        updatedAt: now
+      };
       if (heartbeatTimer) clearInterval(heartbeatTimer);
       if (wantsStream) {
         sendSse("result", resultPayload);
