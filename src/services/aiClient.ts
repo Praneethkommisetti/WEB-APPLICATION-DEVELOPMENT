@@ -49,21 +49,22 @@ function delay(ms: number, signal?: AbortSignal): Promise<void> {
 }
 
 async function parseErrorResponse(res: Response): Promise<string> {
-  const contentType = (res.headers.get('content-type') || '').toLowerCase();
-  if (contentType.includes('application/json')) {
-    try {
-      const data = (await res.json()) as { error?: string };
-      if (data.error) return data.error;
-    } catch {
-      // fall through to status-based message
+  try {
+    const rawText = (await res.text()).trim();
+    if (rawText) {
+      try {
+        const data = JSON.parse(rawText) as { error?: string; message?: string };
+        if (typeof data.error === 'string' && data.error.trim()) return data.error.trim();
+        if (typeof data.message === 'string' && data.message.trim()) return data.message.trim();
+      } catch {
+        // Non-JSON response body
+      }
+      if (!rawText.startsWith('<')) {
+        return rawText.slice(0, 260);
+      }
     }
-  } else {
-    // Consume body safely without exposing raw HTML gateway pages
-    try {
-      await res.text();
-    } catch {
-      // ignore
-    }
+  } catch {
+    // fall through to status-based message
   }
 
   if (res.status === 502) {
@@ -321,7 +322,7 @@ export async function generateEssayOutline(
           },
           body: JSON.stringify({ ...input, stream: true }),
         },
-        { timeoutMs: 55000, retries: 0, signal: options?.signal }
+        { timeoutMs: 32000, retries: 0, signal: options?.signal }
       );
 
       const contentType = (res.headers.get('content-type') || '').toLowerCase();

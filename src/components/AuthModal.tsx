@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { signInWithPopup } from 'firebase/auth';
+import { signInWithPopup, signInWithRedirect } from 'firebase/auth';
 import { Eye, EyeOff, Loader2, Lock, Mail, User, X } from 'lucide-react';
 import { friendlyAuthError, useAuth } from '../contexts/AuthContext';
 import { auth, googleProvider, isFirebaseReady } from '../lib/firebase';
+import { isPopupBlockedError } from '../utils/authRedirect';
 import { evaluatePasswordStrength } from '../utils/passwordStrength';
 import { EssayCraftLogo } from './BrandVisuals';
 
@@ -105,15 +106,34 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setLoading(true);
       void popupPromise
         .then(() => {
+          setLoading(false);
           onSuccess();
         })
-        .catch((err) => {
+        .catch(async (err) => {
+          if (isPopupBlockedError(err)) {
+            try {
+              await signInWithRedirect(auth, googleProvider);
+              return;
+            } catch (redirectErr) {
+              setError(friendlyAuthError(redirectErr));
+              setLoading(false);
+              return;
+            }
+          }
           setError(friendlyAuthError(err));
-        })
-        .finally(() => {
           setLoading(false);
         });
     } catch (err) {
+      if (isPopupBlockedError(err) && auth && googleProvider) {
+        setError('');
+        setNotice('');
+        setLoading(true);
+        void signInWithRedirect(auth, googleProvider).catch((redirectErr) => {
+          setLoading(false);
+          setError(friendlyAuthError(redirectErr));
+        });
+        return;
+      }
       setLoading(false);
       setError(
         !isFirebaseReady() || !auth || !googleProvider

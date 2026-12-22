@@ -3,18 +3,21 @@ import {
   createUserWithEmailAndPassword,
   deleteUser,
   EmailAuthProvider,
+  getRedirectResult,
   onAuthStateChanged,
   reauthenticateWithCredential,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   updatePassword,
   updateProfile,
   type User,
 } from 'firebase/auth';
 import { auth, googleProvider, isFirebaseReady, testConnection } from '../lib/firebase';
+import { runGooglePopupWithRedirectFallback } from '../utils/authRedirect';
 import {
   checkIsAdminInCloud,
   loadUserProfileFromCloud,
@@ -125,6 +128,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     void testConnection();
+    void getRedirectResult(auth).catch(() => {
+      // Ignore stale redirect errors on initial load; onAuthStateChanged handles signed-in sessions
+    });
     const safetyTimer = window.setTimeout(() => setAuthReady(true), 3000);
     let unsub: (() => void) | undefined;
     try {
@@ -165,7 +171,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const signInWithGoogle = async () => {
     ensureAuthAvailable();
     try {
-      await signInWithPopup(auth, googleProvider);
+      await runGooglePopupWithRedirectFallback(
+        () => signInWithPopup(auth, googleProvider),
+        () => signInWithRedirect(auth, googleProvider)
+      );
     } catch (err) {
       throw new Error(friendlyAuthError(err));
     }
