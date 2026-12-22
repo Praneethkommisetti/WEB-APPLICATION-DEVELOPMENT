@@ -1,4 +1,5 @@
 import { getAuthHeader } from '../lib/firebase';
+import { readOutlineSseResponse } from '../utils/outlineStream';
 import type {
   AIModeId,
   BrainstormResult,
@@ -280,19 +281,6 @@ export interface OutlineRequestInput {
   additionalInstructions: string;
 }
 
-function parseSseBlock(block: string): { eventType: string; dataStr: string } {
-  const lines = block.split('\n');
-  let eventType = 'message';
-  let dataStr = '';
-  for (const line of lines) {
-    if (line.startsWith('event:')) eventType = line.slice(6).trim();
-    else if (line.startsWith('data:')) {
-      dataStr += (dataStr ? '\n' : '') + line.slice(5).trim();
-    }
-  }
-  return { eventType, dataStr };
-}
-
 export async function generateEssayOutline(
   input: OutlineRequestInput,
   options?: { signal?: AbortSignal; onProgress?: (stage: string) => void }
@@ -322,69 +310,10 @@ export async function generateEssayOutline(
           },
           body: JSON.stringify({ ...input, stream: true }),
         },
-        { timeoutMs: 32000, retries: 0, signal: options?.signal }
+        { timeoutMs: 45000, retries: 0, signal: options?.signal }
       );
 
-      const contentType = (res.headers.get('content-type') || '').toLowerCase();
-
-      // Seamless JSON fallback if intermediary or endpoint responds directly with JSON
-      if (!contentType.includes('text/event-stream') || !res.body) {
-        return (await res.json()) as EssayOutline;
-      }
-
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-      let finalOutline: EssayOutline | null = null;
-      let streamError: string | null = null;
-
-      const handleBlock = (block: string) => {
-        const trimmed = block.trim();
-        if (!trimmed) return;
-        const { eventType, dataStr } = parseSseBlock(trimmed);
-        if (!dataStr) return;
-
-        let payload: unknown;
-        try {
-          payload = JSON.parse(dataStr);
-        } catch {
-          return;
-        }
-
-        if (eventType === 'progress') {
-          const stage = (payload as { stage?: string }).stage;
-          if (stage) options?.onProgress?.(stage);
-        } else if (eventType === 'result') {
-          finalOutline = payload as EssayOutline;
-        } else if (eventType === 'error') {
-          streamError = (payload as { error?: string }).error || 'Outline generation failed.';
-        }
-      };
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const blocks = buffer.split('\n\n');
-        buffer = blocks.pop() || '';
-        for (const block of blocks) {
-          handleBlock(block);
-          if (streamError) break;
-        }
-        if (streamError) break;
-      }
-
-      if (!streamError && buffer.trim()) {
-        handleBlock(buffer);
-      }
-
-      if (streamError) {
-        throw new Error(streamError);
-      }
-      if (!finalOutline) {
-        throw new Error('The connection closed before the outline finished generating.');
-      }
-      return finalOutline;
+      return await readOutlineSseResponse(res, options);
     } catch (err) {
       if (options?.signal?.aborted || isAbortError(err)) {
         throw new DOMException('Outline generation cancelled.', 'AbortError');

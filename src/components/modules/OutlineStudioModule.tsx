@@ -61,7 +61,7 @@ export const OutlineStudioModule: React.FC = () => {
   const [bodyCount, setBodyCount] = useState(3);
   const [citationStyle, setCitationStyle] = useState<CitationStyle>('APA');
   const [additionalInstructions, setAdditionalInstructions] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [isGenerating, setIsGenerating] = useState(false);
   const [progressStage, setProgressStage] = useState('');
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [error, setError] = useState('');
@@ -77,7 +77,7 @@ export const OutlineStudioModule: React.FC = () => {
   }, [pendingOutlineTopic, setPendingOutlineTopic]);
 
   useEffect(() => {
-    if (!loading) {
+    if (!isGenerating) {
       setElapsedSeconds(0);
       return;
     }
@@ -85,7 +85,7 @@ export const OutlineStudioModule: React.FC = () => {
       setElapsedSeconds((prev) => prev + 1);
     }, 1000);
     return () => clearInterval(timer);
-  }, [loading]);
+  }, [isGenerating]);
 
   useEffect(() => {
     return () => {
@@ -101,11 +101,19 @@ export const OutlineStudioModule: React.FC = () => {
     const controller = new AbortController();
     abortRef.current = controller;
 
+    let timedOut = false;
+    const timeoutId = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 45_000);
+    const clearTimer = () => window.clearTimeout(timeoutId);
+    controller.signal.addEventListener('abort', clearTimer, { once: true });
+
     setLastRequest(payload);
     setError('');
     setProgressStage('Structuring essay arguments and word budget...');
     setElapsedSeconds(0);
-    setLoading(true);
+    setIsGenerating(true);
 
     try {
       const outline = await generateEssayOutline(payload, {
@@ -117,11 +125,14 @@ export const OutlineStudioModule: React.FC = () => {
       saveOutline(outline);
       showToast(`Outline generated — exact sum ${outline.wordLimit.toLocaleString()} words`);
     } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        showToast('Outline generation cancelled.');
+      const isAbort =
+        (err instanceof DOMException && err.name === 'AbortError') ||
+        (err instanceof Error && err.name === 'AbortError');
+      if (timedOut) {
+        setError('Outline generation timed out after 45 seconds. Please try again.');
         return;
       }
-      if (err instanceof Error && err.name === 'AbortError') {
+      if (isAbort) {
         showToast('Outline generation cancelled.');
         return;
       }
@@ -131,10 +142,12 @@ export const OutlineStudioModule: React.FC = () => {
           : 'Unable to generate outline right now. Please try again.'
       );
     } finally {
+      window.clearTimeout(timeoutId);
+      controller.signal.removeEventListener('abort', clearTimer);
       if (abortRef.current === controller) {
         abortRef.current = null;
       }
-      setLoading(false);
+      setIsGenerating(false);
       setProgressStage('');
     }
   };
@@ -395,7 +408,7 @@ export const OutlineStudioModule: React.FC = () => {
           </div>
         </div>
 
-        {loading && (
+        {isGenerating && (
           <div
             role="status"
             aria-live="polite"
@@ -438,7 +451,7 @@ export const OutlineStudioModule: React.FC = () => {
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{error}</span>
             </div>
-            {lastRequest && !loading && (
+            {lastRequest && !isGenerating && (
               <button
                 type="button"
                 onClick={() => void runOutlineGeneration(lastRequest)}
@@ -461,11 +474,11 @@ export const OutlineStudioModule: React.FC = () => {
           </p>
           <button
             type="submit"
-            disabled={loading}
+            disabled={isGenerating}
             className="inline-flex items-center gap-2 rounded-lg bg-violet-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-violet-500 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
           >
-            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}
-            <span>{loading ? 'Generating Outline...' : 'Generate Structured Outline'}</span>
+            {isGenerating ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}
+            <span>{isGenerating ? 'Generating Outline...' : 'Generate Structured Outline'}</span>
           </button>
         </div>
       </form>
